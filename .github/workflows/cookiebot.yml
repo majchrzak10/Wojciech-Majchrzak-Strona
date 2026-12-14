@@ -1,0 +1,71 @@
+# Jednorazowo: Cookiebot na stronie głównej i 14 podstronach (bez nadpisywania pracy agencji SEO):
+#  1) pobiera AKTUALNE pliki z serwera (kopia zapasowa jako artefakt),
+#  2) skrypt podmienia baner i ustawia kolejność Consent Mode -> GTM -> Cookiebot (przerywa przy niezgodności),
+#  3) wysyła wyłącznie te pliki i sprawdza żywą stronę.
+name: Cookiebot (jednorazowo)
+
+on:
+  push:
+    branches: [cookiebot]
+    paths: [.github/workflows/cookiebot.yml]
+
+concurrency:
+  group: deploy-wmajchrzak
+  cancel-in-progress: false
+
+env:
+  STRONY: "index.html ekspert-kredytowy-wielkopolska/index.html ekspert-kredytowy-chodziez/index.html ekspert-kredytowy-oborniki/index.html ekspert-kredytowy-murowana-goslina/index.html ekspert-kredytowy-rogozno/index.html ekspert-kredytowy-skoki/index.html ekspert-kredytowy-znin/index.html ekspert-kredytowy-szubin/index.html ekspert-kredytowy-naklo/index.html ekspert-kredytowy-klecko/index.html ekspert-kredytowy-budzyn/index.html ekspert-kredytowy-golancz/index.html ekspert-kredytowy-damaslawek/index.html ekspert-kredytowy-margonin/index.html"
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Instalacja lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      - name: Pobranie aktualnych stron z serwera
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          DIR: ${{ vars.FTP_SERVER_DIR || '/domains/wmajchrzak.pl/public_html/' }}
+        run: |
+          cmds="set ftp:ssl-force true; set ssl:verify-certificate no; cd $DIR;"
+          for f in $STRONY; do mkdir -p "kopia/$(dirname $f)"; cmds="$cmds get $f -o kopia/$f;"; done
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "$cmds bye"
+          cp -r kopia live
+          test "$(find kopia -name index.html | wc -l)" -eq 15
+
+      - name: Kopia zapasowa (do ewentualnego cofnięcia)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kopia-przed-cookiebot
+          path: kopia/
+
+      - name: Podmiana banera na Cookiebot
+        run: |
+          cd live && python3 ../.github/scripts/cookiebot.py $STRONY
+
+      - name: Wysłanie tylko tych stron
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          DIR: ${{ vars.FTP_SERVER_DIR || '/domains/wmajchrzak.pl/public_html/' }}
+        run: |
+          cmds="set ftp:ssl-force true; set ssl:verify-certificate no; cd $DIR;"
+          for f in $STRONY; do cmds="$cmds put live/$f -o $f;"; done
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "$cmds bye"
+
+      - name: Sprawdzenie na żywej stronie
+        run: |
+          sleep 5
+          zle=0
+          for f in $STRONY; do
+            u="https://www.wmajchrzak.pl/${f%index.html}?v=$(date +%s)"
+            n=$(curl -s "$u" | grep -c "consent.cookiebot.com/uc.js")
+            echo "$f: $n"; [ "$n" -eq 1 ] || zle=1
+          done
+          test $zle -eq 0
