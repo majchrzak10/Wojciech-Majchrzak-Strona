@@ -1,0 +1,62 @@
+# Jednorazowo: kod konwersji Google Ads na żywym serwerze (bez nadpisywania pracy agencji SEO):
+#  1) pobiera AKTUALNY index.html z serwera (kopia zapasowa jako artefakt),
+#  2) dopisuje tylko kod konwersji Google Ads (3 miejsca, skrypt przerywa przy niezgodności),
+#  3) wysyła wyłącznie index.html i sprawdza żywą stronę.
+name: Konwersje Google Ads (jednorazowo)
+
+on:
+  push:
+    branches: [konwersje-google-ads]
+    paths: [.github/workflows/konwersje-google-ads.yml]
+
+concurrency:
+  group: deploy-wmajchrzak
+  cancel-in-progress: false
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Instalacja lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      - name: Pobranie aktualnego index.html z serwera
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          DIR: ${{ vars.FTP_SERVER_DIR || '/domains/wmajchrzak.pl/public_html/' }}
+        run: |
+          mkdir -p kopia live
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "set ftp:ssl-force true; set ssl:verify-certificate no; cd $DIR; get index.html -o kopia/index.html; bye"
+          cp kopia/index.html live/index.html
+          ls -la kopia
+
+      - name: Kopia zapasowa (do ewentualnego cofnięcia)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kopia-przed-konwersjami
+          path: kopia/
+
+      - name: Dopisanie kodu konwersji
+        run: |
+          python3 .github/scripts/konwersje_google_ads.py live/index.html
+          diff kopia/index.html live/index.html || true
+
+      - name: Wysłanie tylko index.html
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          DIR: ${{ vars.FTP_SERVER_DIR || '/domains/wmajchrzak.pl/public_html/' }}
+        run: |
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "set ftp:ssl-force true; set ssl:verify-certificate no; cd $DIR; put live/index.html -o index.html; bye"
+
+      - name: Sprawdzenie na żywej stronie
+        run: |
+          sleep 5
+          n=$(curl -s "https://www.wmajchrzak.pl/?v=$(date +%s)" | grep -c "AW-18634425515")
+          echo "Wystąpień AW-18634425515: $n"
+          test "$n" -ge 3
