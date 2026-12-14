@@ -1,3 +1,4 @@
+# Uruchomienie 2: poprawione zdjęcie (jednolita ściana w miejscu szyldu).
 # Jednorazowa poprawka na żywym serwerze (bez nadpisywania pracy agencji SEO):
 #  1) pobiera AKTUALNY index.html i budynek.webp z serwera (kopia zapasowa jako artefakt),
 #  2) w index.html zmienia tylko ?v= zdjęcia biura i dopisuje 2 linijki stylu stopki,
@@ -37,12 +38,12 @@ jobs:
       - name: Kopia zapasowa (do ewentualnego cofnięcia)
         uses: actions/upload-artifact@v4
         with:
-          name: kopia-przed-poprawka
+          name: kopia-przed-poprawka-2
           path: kopia/
 
       - name: Zmiana index.html (tylko 2 rzeczy)
         run: |
-          python3 .github/scripts/poprawka_biuro_stopka.py live/index.html
+          python3 .github/scripts/poprawka_biuro_v2.py live/index.html
           diff kopia/index.html live/index.html || true
 
       - name: Wysłanie tylko index.html i budynek.webp
@@ -57,4 +58,4 @@ jobs:
       - name: Sprawdzenie na żywej stronie
         run: |
           sleep 5
-          curl -s https://www.wmajchrzak.pl/ | grep -c "poprawka-stopka-2026-12-14\|budynek.webp?v=2026-12-14"
+          curl -s https://www.wmajchrzak.pl/ | grep -c "budynek.webp?v=2026-12-14b"
