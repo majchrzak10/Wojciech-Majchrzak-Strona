@@ -1,4 +1,4 @@
-# Uruchomienie 2: poprawione zdjęcie (jednolita ściana w miejscu szyldu).
+# Uruchomienie 3: zdjęcie biura, wyrównanie tonu ściany w miejscu po szyldzie.
 # Jednorazowa poprawka na żywym serwerze (bez nadpisywania pracy agencji SEO):
 #  1) pobiera AKTUALNY index.html i budynek.webp z serwera (kopia zapasowa jako artefakt),
 #  2) w index.html zmienia tylko ?v= zdjęcia biura i dopisuje 2 linijki stylu stopki,
@@ -38,7 +38,7 @@ jobs:
       - name: Kopia zapasowa (do ewentualnego cofnięcia)
         uses: actions/upload-artifact@v4
         with:
-          name: kopia-przed-poprawka-2
+          name: kopia-przed-poprawka-3
           path: kopia/
 
       - name: Zmiana index.html (tylko 2 rzeczy)
@@ -58,4 +58,4 @@ jobs:
       - name: Sprawdzenie na żywej stronie
         run: |
           sleep 5
-          curl -s https://www.wmajchrzak.pl/ | grep -c "budynek.webp?v=2026-12-14b"
+          curl -s https://www.wmajchrzak.pl/ | grep -c "budynek.webp?v=2026-12-14c"
