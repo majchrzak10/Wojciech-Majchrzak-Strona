@@ -1,0 +1,77 @@
+# Jednorazowo: kod Google Ads na 14 podstronach miejscowości (bez nadpisywania pracy agencji SEO):
+#  1) pobiera AKTUALNE pliki z serwera (kopia zapasowa jako artefakt),
+#  2) dopisuje tylko kod Google Ads (skrypt przerywa przy niezgodności; wtedy nic nie jest wysyłane),
+#  3) wysyła wyłącznie te pliki i sprawdza żywą stronę.
+name: Konwersje Google Ads - podstrony (jednorazowo)
+
+on:
+  push:
+    branches: [konwersje-podstrony]
+    paths: [.github/workflows/konwersje-podstrony.yml]
+
+concurrency:
+  group: deploy-wmajchrzak
+  cancel-in-progress: false
+
+env:
+  MIASTA: "wielkopolska chodziez oborniki murowana-goslina rogozno skoki znin szubin naklo klecko budzyn golancz damaslawek margonin"
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Instalacja lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      - name: Pobranie aktualnych podstron z serwera
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          DIR: ${{ vars.FTP_SERVER_DIR || '/domains/wmajchrzak.pl/public_html/' }}
+        run: |
+          cmds="set ftp:ssl-force true; set ssl:verify-certificate no; cd $DIR;"
+          for m in $MIASTA; do
+            mkdir -p kopia/ekspert-kredytowy-$m live/ekspert-kredytowy-$m
+            cmds="$cmds get ekspert-kredytowy-$m/index.html -o kopia/ekspert-kredytowy-$m/index.html;"
+          done
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "$cmds bye"
+          cp -r kopia/. live/
+          find kopia -name index.html | wc -l
+
+      - name: Kopia zapasowa (do ewentualnego cofnięcia)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kopia-podstron-przed-konwersjami
+          path: kopia/
+
+      - name: Dopisanie kodu Google Ads
+        run: |
+          test "$(find live -name index.html | wc -l)" -eq 14
+          python3 .github/scripts/konwersje_podstrony.py live/ekspert-kredytowy-*/index.html
+
+      - name: Wysłanie tylko podstron
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          DIR: ${{ vars.FTP_SERVER_DIR || '/domains/wmajchrzak.pl/public_html/' }}
+        run: |
+          cmds="set ftp:ssl-force true; set ssl:verify-certificate no; cd $DIR;"
+          for m in $MIASTA; do
+            cmds="$cmds put live/ekspert-kredytowy-$m/index.html -o ekspert-kredytowy-$m/index.html;"
+          done
+          lftp -u "$FTP_USERNAME","$FTP_PASSWORD" "$FTP_SERVER" -e "$cmds bye"
+
+      - name: Sprawdzenie na żywej stronie
+        run: |
+          sleep 5
+          zle=0
+          for m in $MIASTA; do
+            n=$(curl -s "https://www.wmajchrzak.pl/ekspert-kredytowy-$m/?v=$(date +%s)" | grep -c "AW-18634425515")
+            echo "$m: $n"
+            [ "$n" -ge 2 ] || zle=1
+          done
+          test $zle -eq 0
